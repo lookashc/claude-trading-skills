@@ -23,6 +23,11 @@ except ImportError:
     print("ERROR: requests library not found. Install with: pip install requests", file=sys.stderr)
     sys.exit(1)
 
+try:
+    import yfinance_client as _yf_fallback
+except ImportError:
+    _yf_fallback = None
+
 
 # --- FMP endpoint fallback: stable (new users) -> v3 (legacy users) ---
 
@@ -184,6 +189,12 @@ class FMPClient:
             return self.cache[cache_key]
 
         data = self._request_with_fallback("quote", symbols)
+
+        # yfinance fallback for single-symbol quotes
+        if not data and _yf_fallback and _yf_fallback.is_available() and "," not in symbols:
+            print(f"  [yfinance fallback] {symbols}...", file=sys.stderr)
+            data = _yf_fallback.get_quote(symbols)
+
         if data:
             self.cache[cache_key] = data
         return data
@@ -195,6 +206,12 @@ class FMPClient:
             return self.cache[cache_key]
 
         data = self._request_with_fallback("historical", symbol, {"timeseries": days})
+
+        # yfinance fallback
+        if not data and _yf_fallback and _yf_fallback.is_available():
+            print(f"  [yfinance fallback] {symbol} history ({days}d)...", file=sys.stderr)
+            data = _yf_fallback.get_historical_prices(symbol, days=days)
+
         if data:
             self.cache[cache_key] = data
         return data
@@ -276,4 +293,5 @@ class FMPClient:
             "cache_entries": len(self.cache),
             "api_calls_made": self.api_calls_made,
             "rate_limit_reached": self.rate_limit_reached,
+            "yfinance_fallback_available": _yf_fallback is not None and _yf_fallback.is_available(),
         }

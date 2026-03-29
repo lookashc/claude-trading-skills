@@ -128,14 +128,15 @@ class TestEndpointFallback:
         assert result == v3_data
 
     def test_quote_both_fail(self):
-        """Both endpoints 403 returns None."""
+        """Both endpoints 403 returns None (with yfinance fallback disabled)."""
         client = self._make_client()
 
         def mock_get(url, params=None, timeout=None):
             return _mock_response(403, text="Forbidden")
 
         client.session.get = mock_get
-        result = client.get_quote("^GSPC")
+        with patch("fmp_client._yf_fallback", None):
+            result = client.get_quote("^GSPC")
         assert result is None
 
     def test_historical_fallback_to_v3(self):
@@ -213,7 +214,7 @@ class TestEndpointFallback:
         assert result == v3_data
 
     def test_historical_batch_no_match_returns_none_when_v3_also_fails(self):
-        """Stable batch no match + v3 403 returns None."""
+        """Stable batch no match + v3 403 returns None (with yfinance fallback disabled)."""
         client = self._make_client()
         batch_data = {
             "historicalStockList": [
@@ -230,7 +231,8 @@ class TestEndpointFallback:
             return _mock_response(403, text="Forbidden")
 
         client.session.get = mock_get
-        result = client.get_historical_prices("^GSPC", days=80)
+        with patch("fmp_client._yf_fallback", None):
+            result = client.get_historical_prices("^GSPC", days=80)
         assert result is None
 
     # ------------------------------------------------------------------
@@ -510,3 +512,96 @@ class TestEndpointFallback:
 
             captured = capsys.readouterr()
             assert "WARN" in captured.out or "VIX unavailable" in captured.out
+
+
+class TestYfinanceFallback:
+    """Test yfinance fallback integration in FMPClient."""
+
+    def _make_client(self):
+        """Create FMPClient with mocked session (both FMP endpoints fail)."""
+        with patch.dict(os.environ, {"FMP_API_KEY": "test_key"}):
+            from fmp_client import FMPClient
+
+            client = FMPClient(api_key="test_key")
+        client.RATE_LIMIT_DELAY = 0
+
+        def mock_get(url, params=None, timeout=None):
+            return _mock_response(403, text="Legacy Endpoint deprecated")
+
+        client.session.get = mock_get
+        return client
+
+    def test_get_quote_yfinance_fallback_when_fmp_fails(self):
+        """Both FMP endpoints 403, yfinance provides data."""
+        client = self._make_client()
+        yf_data = [{"symbol": "^GSPC", "price": 5500.0, "yearHigh": 6100.0}]
+
+        with patch("fmp_client._yf_fallback") as mock_yf:
+            mock_yf.is_available.return_value = True
+            mock_yf.get_quote.return_value = yf_data
+
+            result = client.get_quote("^GSPC")
+
+        assert result == yf_data
+        mock_yf.get_quote.assert_called_once_with("^GSPC")
+
+    def test_get_historical_yfinance_fallback_when_fmp_fails(self):
+        """Both FMP endpoints 403, yfinance provides historical data."""
+        client = self._make_client()
+        yf_data = {
+            "symbol": "^GSPC",
+            "historical": [{"date": "2026-03-27", "close": 5500.0, "volume": 3_000_000_000}],
+        }
+
+        with patch("fmp_client._yf_fallback") as mock_yf:
+            mock_yf.is_available.return_value = True
+            mock_yf.get_historical_prices.return_value = yf_data
+
+            result = client.get_historical_prices("^GSPC", days=260)
+
+        assert result == yf_data
+        assert "historical" in result
+        mock_yf.get_historical_prices.assert_called_once_with("^GSPC", days=260)
+
+    def test_yfinance_not_called_when_fmp_succeeds(self):
+        """FMP stable returns 200, yfinance is never called."""
+        with patch.dict(os.environ, {"FMP_API_KEY": "test_key"}):
+            from fmp_client import FMPClient
+
+            client = FMPClient(api_key="test_key")
+        client.RATE_LIMIT_DELAY = 0
+
+        fmp_data = [{"symbol": "^GSPC", "price": 5500.0}]
+
+        def mock_get(url, params=None, timeout=None):
+            return _mock_response(200, fmp_data)
+
+        client.session.get = mock_get
+
+        with patch("fmp_client._yf_fallback") as mock_yf:
+            result = client.get_quote("^GSPC")
+
+        assert result == fmp_data
+        mock_yf.get_quote.assert_not_called()
+
+    def test_yfinance_fallback_returns_none_when_both_fail(self):
+        """Both FMP and yfinance fail, returns None."""
+        client = self._make_client()
+
+        with patch("fmp_client._yf_fallback") as mock_yf:
+            mock_yf.is_available.return_value = True
+            mock_yf.get_quote.return_value = None
+
+            result = client.get_quote("^GSPC")
+
+        assert result is None
+
+    def test_api_stats_includes_yfinance_availability(self):
+        """get_api_stats() reports yfinance fallback status."""
+        with patch.dict(os.environ, {"FMP_API_KEY": "test_key"}):
+            from fmp_client import FMPClient
+
+            client = FMPClient(api_key="test_key")
+
+        stats = client.get_api_stats()
+        assert "yfinance_fallback_available" in stats

@@ -32,6 +32,8 @@ import sys
 from datetime import datetime
 from typing import Optional
 
+from dotenv import load_dotenv
+
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -277,6 +279,7 @@ def _compute_deltas(current_scores: dict[str, float], previous_report: Optional[
 
 def main():
     args = parse_arguments()
+    load_dotenv()
 
     print("=" * 70)
     print("Market Top Detector")
