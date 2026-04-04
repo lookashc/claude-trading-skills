@@ -50,18 +50,19 @@ Detect Follow-Through Day (FTD) signals that confirm a market bottom, using Will
 Run the FTD detector script:
 
 ```bash
-python3 skills/ftd-detector/scripts/ftd_detector.py --api-key $FMP_API_KEY
+python3 skills/ftd-detector/scripts/ftd_detector.py
 ```
 
 The script will:
-1. Fetch S&P 500 and QQQ historical data (60+ trading days) from FMP API
+1. Fetch S&P 500 (via SPY) and QQQ historical data (60+ trading days) from Financial Datasets API
 2. Fetch current quotes for both indices
 3. Run dual-index state machine (correction → rally → FTD detection)
 4. Assess post-FTD health (distribution days, invalidation, power trend)
 5. Calculate quality score (0-100)
 6. Generate JSON and Markdown reports
 
-**API Budget:** 4 calls (well within free tier of 250/day)
+**Data Sources:** Financial Datasets API (primary) with yfinance fallback.
+**API Budget:** 4 calls per execution.
 
 ### Phase 2: Present Results
 
@@ -122,9 +123,10 @@ NO_SIGNAL → CORRECTION → RALLY_ATTEMPT → FTD_WINDOW → FTD_CONFIRMED
 
 ## Prerequisites
 
-- **FMP API Key:** Required. Set `FMP_API_KEY` environment variable or pass via `--api-key` flag.
-- **Python 3.8+:** With `requests` library installed.
-- **API Budget:** 4 calls per execution (well within FMP free tier of 250/day).
+- **Financial Datasets API Key:** Required. Set `FINANCIAL_DATASETS_API_KEY` environment variable or pass via `--fd-api-key` flag.
+- **yfinance:** Automatic fallback if Financial Datasets API is unavailable (no API key needed).
+- **Python 3.8+:** With `requests` and `yfinance` libraries installed.
+- **API Budget:** 4 calls per execution.
 
 ## Output Files
 

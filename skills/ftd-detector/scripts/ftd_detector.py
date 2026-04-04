@@ -6,8 +6,8 @@ Detects Follow-Through Day (FTD) signals for market bottom confirmation
 using William O'Neil's methodology with dual-index tracking.
 
 Usage:
-    python3 ftd_detector.py --api-key YOUR_KEY
-    python3 ftd_detector.py  # uses FMP_API_KEY env var
+    python3 ftd_detector.py --fd-api-key YOUR_KEY
+    python3 ftd_detector.py  # uses FINANCIAL_DATASETS_API_KEY env var
 
 Output:
     - JSON: ftd_detector_YYYY-MM-DD_HHMMSS.json
@@ -22,7 +22,7 @@ from datetime import datetime
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(__file__))
 
-from fmp_client import FMPClient
+from data_provider import DataProvider
 from post_ftd_monitor import assess_post_ftd_health
 from rally_tracker import get_market_state
 from report_generator import generate_json_report, generate_markdown_report
@@ -33,7 +33,12 @@ def parse_arguments():
         description="FTD Detector - Follow-Through Day Bottom Confirmation"
     )
     parser.add_argument(
-        "--api-key", help="FMP API key (defaults to FMP_API_KEY environment variable)"
+        "--fd-api-key",
+        help="Financial Datasets API key (defaults to FINANCIAL_DATASETS_API_KEY env var)",
+    )
+    parser.add_argument(
+        "--api-key",
+        help="[DEPRECATED] Use --fd-api-key instead",
     )
     parser.add_argument(
         "--output-dir",
@@ -52,10 +57,16 @@ def main():
     print("=" * 70)
     print()
 
-    # Initialize FMP client
+    # Handle deprecated --api-key
+    fd_api_key = args.fd_api_key
+    if args.api_key and not fd_api_key:
+        print("WARNING: --api-key is deprecated, use --fd-api-key instead", file=sys.stderr)
+        fd_api_key = args.api_key
+
+    # Initialize data provider (Financial Datasets API + yfinance fallback)
     try:
-        client = FMPClient(api_key=args.api_key)
-        print("FMP API client initialized")
+        client = DataProvider(fd_api_key=fd_api_key)
+        print("Data provider initialized (Financial Datasets API + yfinance)")
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
@@ -69,7 +80,7 @@ def main():
 
     # S&P 500 history (60 trading days)
     print("  Fetching S&P 500 history...", end=" ", flush=True)
-    sp500_history_data = client.get_historical_prices("^GSPC", days=80)
+    sp500_history_data = client.get_historical_prices("SP500", days=80)
     sp500_history = sp500_history_data.get("historical", []) if sp500_history_data else []
     if sp500_history:
         print(f"OK ({len(sp500_history)} days)")
@@ -89,7 +100,7 @@ def main():
 
     # S&P 500 quote (for current price)
     print("  Fetching S&P 500 quote...", end=" ", flush=True)
-    sp500_quote_list = client.get_quote("^GSPC")
+    sp500_quote_list = client.get_quote("SP500")
     sp500_quote = sp500_quote_list[0] if sp500_quote_list else None
     if sp500_quote:
         print(f"OK (${sp500_quote.get('price', 0):.2f})")
